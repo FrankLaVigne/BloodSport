@@ -1,8 +1,8 @@
 # BLOODSPORT development log
 
 *Learning Blood by building an arcade fighter. Written as a running log, one entry per session, so
-each entry can become an episode or segment of a Frank's World series. Times are wall-clock on
-Anubis (Windows 11, WSL2 Ubuntu 24.04, 16 vCPU, 128 GB RAM, RX 6700 XT).*
+each entry can become an episode or segment of a Frank's World series. Times are wall-clock on the
+development machine (Windows 11, WSL2 Ubuntu 24.04, 16 vCPU, 128 GB RAM, RX 6700 XT).*
 
 ---
 
@@ -94,7 +94,7 @@ the fighters are procedural silhouettes with a rim light.
 On load the page re-runs the native build's golden replay inside WebAssembly (12,000 frames,
 both modes) and compares checksums: they match, in about 3 ms.
 
-Verified in Chrome on Anubis by injecting key events: menus, character select, walking, crouching,
+Verified in Chrome on Windows by injecting key events: menus, character select, walking, crouching,
 jumping, a standing block taking 0 damage, two simultaneous jabs both landing for 50, KO, round 2
 reset, best-of-three result, and START restart.
 
@@ -126,14 +126,14 @@ without a KO.
 
 ### Art and sound plumbing
 
-* `tools/import_sprites.py` turns green-screen or alpha PNG frames from Proteus or Osiris into game
+* `tools/import_sprites.py` turns green-screen or alpha PNG frames from any art machine into game
   atlases: chroma key with despill, one scale per character, one shared reduced palette (the
   digitized look), hard 1-bit alpha, foot anchors, packed atlas plus JSON. It runs on the CPU with
   Pillow in a project virtualenv. A test set proves it end to end (13 frames in 0.76 s).
 * Audio cues and music come from a manifest; licensed files live in a git-ignored folder and
   every missing file falls back to a synthesized sound.
 
-### Numbers (Anubis)
+### Numbers (development machine)
 
 | | |
 |---|---|
@@ -169,7 +169,7 @@ Environment gotchas (not Blood's fault, but they cost time):
 
 ### Next
 
-* Real digitized art for RIVET and VESPER from Proteus/Osiris through the importer.
+* Real digitized art for RIVET and VESPER through the importer.
 * Licensed sound effects and music (Envato), kept out of git.
 * Special moves, and a throw to beat blocking.
 * Rollback-ready netplay is now plausible: the entire match is a 224-byte struct and `step` is

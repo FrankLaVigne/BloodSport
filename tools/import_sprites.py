@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bloodsport sprite importer: turns rendered or photographed frames into game-ready atlases.
 
-Artwork is produced elsewhere (Proteus or Osiris, any tool you like) and dropped in as plain PNGs:
+Artwork is produced elsewhere (on any machine, with any tool you like) and dropped in as plain PNGs:
 
     art/<character>/<anim>_<nn>.png      e.g. art/rivet/idle_00.png, art/rivet/jab_02.png
     art/<character>/import.json          optional settings (see DEFAULTS below)

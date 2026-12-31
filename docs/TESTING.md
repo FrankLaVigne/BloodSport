@@ -1,7 +1,7 @@
 # Testing and verification
 
 All tests are written in Blood with its built-in `test` blocks and run with `blood test` (21 tests,
-about 11 s uncached on Anubis, under 1 s when Blood's verdict cache hits). They call the same
+about 11 s uncached on the development machine, under 1 s when Blood's verdict cache hits). They call the same
 engine functions the WebAssembly build exports; nothing is mocked.
 
 ```bash
@@ -72,7 +72,7 @@ situation, never the rules:
   `prev_input` other than PUNCH, KICK and START. The round timer is frozen (time-outs have their
   own unit tests).
 
-Result on Anubis: **Proved: 865,453 distinct states, 21,585,475 transitions, depth 263 frames**, in
+Result on the development machine: **Proved: 865,453 distinct states, 21,585,475 transitions, depth 263 frames**, in
 about 11 s. Every one of those states satisfies all of the invariants listed in section 3.
 
 What it took to get there (useful for the devlog):
@@ -96,6 +96,6 @@ leak 5 health) and uses `verify.breaks(...).assert_caught()` to require a `Viola
 * On load, the page re-runs the golden replay (seed 42, 6,000 frames, both 2P and vs CPU) inside
   WebAssembly and compares the checksums with the ones the native build recorded in
   `layout.json`. The result shows on the title screen and in the F1 overlay.
-* Verified in Chrome on Anubis (2026-12-31) by injecting key events: title, 1P and 2P select,
+* Verified in Chrome on Windows (2026-12-31) by injecting key events: title, 1P and 2P select,
   walking, crouching, jumping, block (0 damage), simultaneous jab trade (50 each), KO, round 2
   reset, best-of-three result, START restart, hitbox overlay, sprite atlas path.

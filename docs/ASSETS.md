@@ -2,7 +2,7 @@
 
 ## Sprite import pipeline
 
-Artwork is made elsewhere (Proteus or Osiris, any renderer, or photographed actors on a green
+Artwork is made elsewhere (on a separate art machine, any renderer, or photographed actors on a green
 screen) and arrives as plain PNG frames. The pipeline is a single script that runs in a project
 virtualenv (Pillow 11.3.0, no GPU, no CUDA):
 
@@ -54,7 +54,7 @@ Pipeline self-test (crude, deliberately labelled TEST frames):
 # open http://localhost:8137/?sprites=test
 ```
 
-Measured on Anubis: 13 frames keyed, scaled, palettized and packed in 0.76 s.
+Measured on the development machine: 13 frames keyed, scaled, palettized and packed in 0.76 s.
 
 ### Animation names the renderer maps to engine states
 
@@ -73,7 +73,7 @@ Measured on Anubis: 13 frames keyed, scaled, palettized and packed in 0.76 s.
 
 All frames face **right**; the game mirrors them.
 
-## Art brief for Proteus / Osiris
+## Art brief
 
 Two original fighters, one original arena. Aim for the look of early-1990s digitized arcade
 fighters (real-looking people captured on video, hard rim light, high contrast, limited palette)
