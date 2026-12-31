@@ -1,0 +1,98 @@
+namespace bloodsport
+
+// A small deterministic opponent. It reads the same Game the renderer sees, draws from the
+// match's own seeded generator (`g.rng`), and returns ordinary input bits for player 2, so a
+// match against the AI replays exactly like a two-player match.
+
+pub const AI_IDLE: i32 = 0
+pub const AI_WALK_IN: i32 = 1
+pub const AI_WALK_OUT: i32 = 2
+pub const AI_BLOCK: i32 = 3
+pub const AI_LOW_BLOCK: i32 = 4
+pub const AI_JAB: i32 = 5
+pub const AI_KICK: i32 = 6
+pub const AI_UPPERCUT: i32 = 7
+pub const AI_SWEEP: i32 = 8
+pub const AI_JUMP_IN: i32 = 9
+
+/// Linear congruential generator (Numerical Recipes constants); wraps on purpose.
+@overflow(wrap)
+pub fn next_rand(mut g: Game) -> u32 {
+    g.rng = g.rng * 1664525 + 1013904223
+    g.rng >> 8
+}
+
+/// Percent roll: true `pct` times in 100.
+pub fn chance(mut g: Game, pct: u32) -> bool {
+    next_rand(mut g) % 100 < pct
+}
+
+priv fn block_pct(level: i32) -> u32 {
+    if level <= 0 { 20 } else if level == 1 { 50 } else { 80 }
+}
+
+priv fn think_frames(level: i32) -> i32 {
+    if level <= 0 { 16 } else if level == 1 { 9 } else { 4 }
+}
+
+pub fn ai_input(mut g: Game) -> u32 {
+    if g.phase != PH_FIGHT || g.hitstop > 0 {
+        return 0
+    }
+    let me = g.p2
+    let foe = g.p1
+    let toward = if foe.x >= me.x { IN_RIGHT } else { IN_LEFT }
+    let away = if foe.x >= me.x { IN_LEFT } else { IN_RIGHT }
+    if g.ai_t > 0 {
+        g.ai_t -= 1
+        return plan_bits(g.ai_plan, g.ai_t, toward, away, foe, me)
+    }
+    let dist = std.i32.abs(foe.x - me.x) / FX
+    let threat = foe.state == ST_ATTACK && dist < 80
+    let plan = if threat && chance(mut g, block_pct(g.ai_level)) {
+        if foe.move_id == MV_SWEEP { AI_LOW_BLOCK } else { AI_BLOCK }
+    } else if foe.y > 24 * FX && dist < 70 && chance(mut g, 40 + block_pct(g.ai_level) / 2) {
+        AI_UPPERCUT
+    } else if dist > 110 {
+        if chance(mut g, 18) { AI_JUMP_IN } else { AI_WALK_IN }
+    } else if dist > 58 {
+        let r = next_rand(mut g) % 100
+        if r < 40 { AI_WALK_IN } else if r < 62 { AI_KICK } else if r < 78 { AI_SWEEP } else if r < 88 { AI_JUMP_IN } else { AI_WALK_OUT }
+    } else {
+        let r = next_rand(mut g) % 100
+        if r < 34 { AI_JAB } else if r < 52 { AI_UPPERCUT } else if r < 66 { AI_KICK } else if r < 80 { AI_SWEEP } else if r < 90 { AI_BLOCK } else { AI_WALK_OUT }
+    }
+    let base = think_frames(g.ai_level)
+    let len = if plan == AI_JUMP_IN { 34 } else if plan == AI_BLOCK || plan == AI_LOW_BLOCK { base + 10 } else if plan == AI_WALK_IN || plan == AI_WALK_OUT { base + 6 } else { base + 14 }
+    g.ai_plan = plan
+    g.ai_t = len
+    plan_bits(plan, len, toward, away, foe, me)
+}
+
+/// Input bits for one frame of a plan; `t` counts down, so an attack plan presses on its first frame.
+priv fn plan_bits(plan: i32, t: i32, toward: u32, away: u32, foe: Fighter, me: Fighter) -> u32 {
+    // Attack plans hold the button for their opening frames, then release, so each plan registers one press.
+    let first = t >= 13
+    if plan == AI_WALK_IN {
+        toward
+    } else if plan == AI_WALK_OUT {
+        away
+    } else if plan == AI_BLOCK {
+        IN_BLOCK
+    } else if plan == AI_LOW_BLOCK {
+        IN_BLOCK | IN_DOWN
+    } else if plan == AI_JAB {
+        if first { IN_PUNCH } else { 0 }
+    } else if plan == AI_KICK {
+        if first { IN_KICK } else { 0 }
+    } else if plan == AI_UPPERCUT {
+        if first { IN_DOWN | IN_PUNCH } else { IN_DOWN }
+    } else if plan == AI_SWEEP {
+        if first { IN_DOWN | IN_KICK } else { IN_DOWN }
+    } else if plan == AI_JUMP_IN {
+        let near = std.i32.abs(foe.x - me.x) < 64 * FX
+        if t >= 33 { IN_UP | toward } else if me.y > 0 && near && t < 24 { IN_KICK } else { 0 }
+    } else {
+        0
+    }
+}

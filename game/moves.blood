@@ -1,0 +1,52 @@
+namespace bloodsport
+
+// Attack heights decide how a hit can be blocked.
+pub const H_HIGH: i32 = 0
+pub const H_MID: i32 = 1
+pub const H_LOW: i32 = 2
+pub const H_AIR: i32 = 3
+
+pub const MV_NONE: i32 = 0
+pub const MV_JAB: i32 = 1
+pub const MV_KICK: i32 = 2
+pub const MV_UPPERCUT: i32 = 3
+pub const MV_SWEEP: i32 = 4
+pub const MV_AIR_PUNCH: i32 = 5
+pub const MV_AIR_KICK: i32 = 6
+pub const MOVE_COUNT: i32 = 7
+
+/// Frame data for one attack. Boxes are in pixels, relative to the fighter's feet, x pointing the
+/// way the fighter faces. `startup` frames pass before the box is live for `active` frames, then
+/// `recovery` frames of vulnerability follow.
+@derive(Copy, Eq)
+pub struct Move {
+    pub startup: i32
+    pub active: i32
+    pub recovery: i32
+    pub damage: i32
+    pub hitstun: i32
+    pub blockstun: i32
+    pub height: i32
+    pub knockdown: bool
+    pub push: i32
+    pub launch: i32
+    pub bx0: i32
+    pub by0: i32
+    pub bx1: i32
+    pub by1: i32
+}
+
+pub fn Move.total(m: Move) -> i32 { m.startup + m.active + m.recovery }
+
+/// The whole move list, in one table (the browser never sees it; it only draws states).
+pub fn move_data(id: i32) -> Move {
+    match id {
+        1 => Move { startup: 4, active: 3, recovery: 9, damage: 50, hitstun: 15, blockstun: 9, height: H_HIGH, knockdown: false, push: 640, launch: 0, bx0: 10, by0: 66, bx1: 48, by1: 82 }
+        2 => Move { startup: 7, active: 4, recovery: 15, damage: 80, hitstun: 19, blockstun: 12, height: H_MID, knockdown: false, push: 896, launch: 0, bx0: 12, by0: 40, bx1: 58, by1: 62 }
+        3 => Move { startup: 6, active: 4, recovery: 24, damage: 140, hitstun: 0, blockstun: 14, height: H_MID, knockdown: true, push: 512, launch: 1856, bx0: 4, by0: 44, bx1: 36, by1: 108 }
+        4 => Move { startup: 7, active: 4, recovery: 21, damage: 70, hitstun: 0, blockstun: 12, height: H_LOW, knockdown: true, push: 384, launch: 768, bx0: 10, by0: 0, bx1: 62, by1: 16 }
+        5 => Move { startup: 3, active: 7, recovery: 0, damage: 60, hitstun: 16, blockstun: 10, height: H_AIR, knockdown: false, push: 640, launch: 0, bx0: 8, by0: 44, bx1: 42, by1: 66 }
+        6 => Move { startup: 4, active: 9, recovery: 0, damage: 90, hitstun: 18, blockstun: 11, height: H_AIR, knockdown: false, push: 768, launch: 0, bx0: 10, by0: 18, bx1: 52, by1: 44 }
+        _ => Move { startup: 0, active: 0, recovery: 0, damage: 0, hitstun: 0, blockstun: 0, height: H_MID, knockdown: false, push: 0, launch: 0, bx0: 0, by0: 0, bx1: 0, by1: 0 }
+    }
+}

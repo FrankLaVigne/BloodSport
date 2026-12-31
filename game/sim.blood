@@ -1,0 +1,458 @@
+namespace bloodsport
+
+// ================================================================ setup
+
+/// A fresh match. `mode` 0 = two players, 1 = player 1 against the AI.
+pub fn new_game(mode: i32) -> Game {
+    let g = Game { mode }
+    g.p1 = Fighter { x: START_X1, facing: 1, character: 0 }
+    g.p2 = Fighter { x: START_X2, facing: -1, character: 1 }
+    g
+}
+
+/// Puts both fighters back on their marks for the next round, keeping wins and characters.
+pub fn reset_round(mut g: Game) {
+    g.p1 = Fighter { x: START_X1, facing: 1, wins: g.p1.wins, character: g.p1.character }
+    g.p2 = Fighter { x: START_X2, facing: -1, wins: g.p2.wins, character: g.p2.character }
+    g.phase = PH_INTRO
+    g.phase_t = 0
+    g.timer = ROUND_FRAMES
+    g.hitstop = 0
+    g.shake = 0
+    g.round_winner = 0
+    g.event = EV_NONE
+    g.event_t = 0
+}
+
+// ================================================================ the 60 Hz step
+
+/// Advances the match by exactly one frame. Pure function of (state, inputs): no clock, no globals.
+pub fn step(mut g: Game, in1: u32, in2: u32) {
+    g.frame += 1
+    let p2_in = if g.mode == 1 { ai_input(mut g) } else { in2 }
+    g.p1.input = in1.to_i32()
+    g.p2.input = p2_in.to_i32()
+    // Read START as a fresh press now, before this frame's inputs become next frame's prev_input.
+    let start = pressed_raw(g.p1, IN_START) || pressed_raw(g.p2, IN_START)
+    if g.event_t > 0 {
+        g.event_t -= 1
+    }
+    if g.shake > 0 {
+        g.shake -= 1
+    }
+    if g.phase == PH_FIGHT && g.hitstop > 0 {
+        // Hit-stop freezes the fight; inputs are not consumed, so a press during the freeze still counts.
+        g.hitstop -= 1
+        return
+    }
+    let control = g.phase == PH_FIGHT
+    let a = g.p1
+    let b = g.p2
+    update_fighter(mut a, g.p2.x, control)
+    update_fighter(mut b, g.p1.x, control)
+    separate(mut a, mut b)
+    if control {
+        let m1 = move_data(a.move_id)
+        let m2 = move_data(b.move_id)
+        let r1 = hit_result(a, b)
+        let r2 = hit_result(b, a)
+        // Both results come from the same snapshot, so a trade lands both hits.
+        let f1 = a.facing
+        let f2 = b.facing
+        apply_hit(mut g, mut a, mut b, m1, f1, r1)
+        apply_hit(mut g, mut b, mut a, m2, f2, r2)
+    }
+    a.prev_input = a.input
+    b.prev_input = b.input
+    g.p1 = a
+    g.p2 = b
+    advance_phase(mut g, start)
+}
+
+priv fn advance_phase(mut g: Game, start: bool) {
+    g.phase_t += 1
+    if g.phase == PH_INTRO {
+        if g.phase_t >= INTRO_FRAMES {
+            g.phase = PH_FIGHT
+            g.phase_t = 0
+        }
+    } else if g.phase == PH_FIGHT {
+        g.timer -= 1
+        let dead1 = g.p1.health == 0
+        let dead2 = g.p2.health == 0
+        if dead1 || dead2 {
+            g.round_winner = if dead1 && dead2 { 3 } else if dead2 { 1 } else { 2 }
+            finish(mut g)
+            g.event = EV_KO
+            g.event_t = 40
+            g.shake = 24
+        } else if g.timer <= 0 {
+            g.timer = 0
+            g.round_winner = if g.p1.health > g.p2.health { 1 } else if g.p2.health > g.p1.health { 2 } else { 3 }
+            if g.round_winner == 1 {
+                knock_out(mut g.p2)
+            } else if g.round_winner == 2 {
+                knock_out(mut g.p1)
+            }
+            finish(mut g)
+        }
+    } else if g.phase == PH_FINISH {
+        if g.phase_t > 45 {
+            if g.round_winner == 1 {
+                pose(mut g.p1)
+            } else if g.round_winner == 2 {
+                pose(mut g.p2)
+            }
+        }
+        if g.phase_t >= FINISH_FRAMES {
+            if g.round_winner == 1 || g.round_winner == 3 {
+                g.p1.wins += 1
+            }
+            if g.round_winner == 2 || g.round_winner == 3 {
+                g.p2.wins += 1
+            }
+            g.phase_t = 0
+            if g.p1.wins >= WINS_NEEDED || g.p2.wins >= WINS_NEEDED {
+                g.phase = PH_MATCH_OVER
+                g.match_winner = if g.p1.wins >= WINS_NEEDED && g.p2.wins >= WINS_NEEDED { 3 } else if g.p1.wins >= WINS_NEEDED { 1 } else { 2 }
+            } else {
+                g.phase = PH_ROUND_OVER
+            }
+        }
+    } else if g.phase == PH_ROUND_OVER {
+        if g.phase_t >= ROUND_OVER_FRAMES {
+            g.round += 1
+            reset_round(mut g)
+        }
+    } else if g.phase == PH_MATCH_OVER {
+        if g.phase_t > 60 && start {
+            restart_match(mut g)
+        }
+    }
+}
+
+/// Starts a new match, keeping the mode, characters and AI level.
+pub fn restart_match(mut g: Game) {
+    let mode = g.mode
+    let c1 = g.p1.character
+    let c2 = g.p2.character
+    let level = g.ai_level
+    let seed = g.rng
+    g = new_game(mode)
+    g.p1.character = c1
+    g.p2.character = c2
+    g.ai_level = level
+    g.rng = seed
+}
+
+priv fn finish(mut g: Game) {
+    g.phase = PH_FINISH
+    g.phase_t = 0
+    g.hitstop = 0
+}
+
+priv fn knock_out(mut f: Fighter) {
+    f.state = ST_KO
+    f.state_t = 0
+    f.vx = 0
+}
+
+priv fn pose(mut f: Fighter) {
+    if f.y == 0 && f.state != ST_WIN && f.state != ST_FALL && f.state != ST_DOWN {
+        f.state = ST_WIN
+        f.state_t = 0
+        f.vx = 0
+        f.crouching = 0
+    }
+}
+
+// ================================================================ one fighter
+
+priv fn held(f: Fighter, bit: u32, control: bool) -> bool {
+    control && (f.input.to_u32() & bit) != 0
+}
+
+priv fn pressed(f: Fighter, bit: u32, control: bool) -> bool {
+    control && (f.input.to_u32() & bit) != 0 && (f.prev_input.to_u32() & bit) == 0
+}
+
+priv fn pressed_raw(f: Fighter, bit: u32) -> bool {
+    (f.input.to_u32() & bit) != 0 && (f.prev_input.to_u32() & bit) == 0
+}
+
+priv fn set_state(mut f: Fighter, s: i32) {
+    if f.state != s {
+        f.state = s
+        f.state_t = 0
+    }
+}
+
+priv fn start_move(mut f: Fighter, id: i32) {
+    f.state = ST_ATTACK
+    f.state_t = 0
+    f.move_id = id
+    f.move_hit = 0
+    f.crouching = if id == MV_SWEEP { 1 } else { 0 }
+    if f.y == 0 {
+        f.vx = 0
+    }
+}
+
+pub fn is_actionable(f: Fighter) -> bool {
+    f.y == 0 && (f.state == ST_IDLE || f.state == ST_WALK || f.state == ST_CROUCH || f.state == ST_BLOCK)
+}
+
+priv fn update_fighter(mut f: Fighter, opp_x: i32, control: bool) {
+    f.state_t += 1
+    if is_actionable(f) {
+        f.facing = if opp_x >= f.x { 1 } else { -1 }
+        let fwd = if f.facing == 1 { IN_RIGHT } else { IN_LEFT }
+        let back = if f.facing == 1 { IN_LEFT } else { IN_RIGHT }
+        let down = held(f, IN_DOWN, control)
+        let block = held(f, IN_BLOCK, control)
+        if pressed(f, IN_PUNCH, control) {
+            start_move(mut f, if down { MV_UPPERCUT } else { MV_JAB })
+        } else if pressed(f, IN_KICK, control) {
+            start_move(mut f, if down { MV_SWEEP } else { MV_KICK })
+        } else if held(f, IN_UP, control) && !block {
+            set_state(mut f, ST_JUMP)
+            f.vy = JUMP_VY
+            f.vx = if held(f, fwd, control) { JUMP_VX * f.facing } else if held(f, back, control) { 0 - JUMP_VX * f.facing } else { 0 }
+            f.air_used = 0
+            f.crouching = 0
+        } else if block {
+            set_state(mut f, ST_BLOCK)
+            f.crouching = if down { 1 } else { 0 }
+            f.vx = 0
+        } else if down {
+            set_state(mut f, ST_CROUCH)
+            f.crouching = 1
+            f.vx = 0
+        } else if held(f, fwd, control) {
+            set_state(mut f, ST_WALK)
+            f.crouching = 0
+            f.vx = WALK_FWD * f.facing
+        } else if held(f, back, control) {
+            set_state(mut f, ST_WALK)
+            f.crouching = 0
+            f.vx = 0 - WALK_BACK * f.facing
+        } else {
+            set_state(mut f, ST_IDLE)
+            f.crouching = 0
+            f.vx = 0
+        }
+    } else if f.state == ST_JUMP {
+        if f.air_used == 0 && pressed(f, IN_PUNCH, control) {
+            start_move(mut f, MV_AIR_PUNCH)
+            f.air_used = 1
+        } else if f.air_used == 0 && pressed(f, IN_KICK, control) {
+            start_move(mut f, MV_AIR_KICK)
+            f.air_used = 1
+        }
+    } else if f.state == ST_ATTACK {
+        let m = move_data(f.move_id)
+        if f.y == 0 && f.vy == 0 && f.state_t >= m.total() {
+            set_state(mut f, ST_IDLE)
+            f.crouching = 0
+        }
+    } else if f.state == ST_HITSTUN || f.state == ST_BLOCKSTUN {
+        f.stun -= 1
+        if f.stun <= 0 {
+            f.stun = 0
+            set_state(mut f, if f.crouching == 1 { ST_CROUCH } else { ST_IDLE })
+        }
+    } else if f.state == ST_DOWN {
+        if f.state_t >= 42 {
+            set_state(mut f, ST_IDLE)
+        }
+    }
+    physics(mut f)
+}
+
+priv fn physics(mut f: Fighter) {
+    let airborne = f.y > 0 || f.vy > 0
+    if airborne {
+        f.x += f.vx
+        f.y += f.vy
+        f.vy -= GRAVITY
+        if f.y <= 0 {
+            f.y = 0
+            f.vy = 0
+            land(mut f)
+        }
+    } else {
+        f.x += f.vx
+        let sliding = f.state == ST_HITSTUN || f.state == ST_BLOCKSTUN || f.state == ST_ATTACK || f.state == ST_DOWN || f.state == ST_KO
+        if sliding {
+            if f.vx > FRICTION {
+                f.vx -= FRICTION
+            } else if f.vx < 0 - FRICTION {
+                f.vx += FRICTION
+            } else {
+                f.vx = 0
+            }
+        }
+    }
+    f.x = std.num.clamp(f.x, WALL_L, WALL_R)
+}
+
+priv fn land(mut f: Fighter) {
+    if f.state == ST_FALL {
+        f.vx = f.vx / 2
+        if f.health == 0 {
+            set_state(mut f, ST_KO)
+        } else {
+            set_state(mut f, ST_DOWN)
+        }
+    } else if f.state == ST_JUMP || f.state == ST_ATTACK {
+        set_state(mut f, ST_IDLE)
+        f.vx = 0
+        f.move_id = MV_NONE
+    }
+}
+
+/// Keeps the two pushboxes from overlapping; a fighter high in the air may pass over the other.
+priv fn separate(mut a: Fighter, mut b: Fighter) {
+    if a.y > 64 * FX || b.y > 64 * FX {
+        return
+    }
+    let dx = b.x - a.x
+    let overlap = 2 * PUSH_HALF - std.i32.abs(dx)
+    if overlap <= 0 {
+        return
+    }
+    let a_left = if dx == 0 { a.facing == 1 } else { dx > 0 }
+    let half = overlap / 2 + 1
+    if a_left {
+        a.x -= half
+        b.x += half
+    } else {
+        a.x += half
+        b.x -= half
+    }
+    a.x = std.num.clamp(a.x, WALL_L, WALL_R)
+    b.x = std.num.clamp(b.x, WALL_L, WALL_R)
+    // If one of them is pinned at a wall, the other takes the rest of the push.
+    let gap = std.i32.abs(b.x - a.x)
+    if gap < 2 * PUSH_HALF {
+        let need = 2 * PUSH_HALF - gap
+        if a_left {
+            if a.x == WALL_L {
+                b.x = std.num.clamp(b.x + need, WALL_L, WALL_R)
+            } else {
+                a.x = std.num.clamp(a.x - need, WALL_L, WALL_R)
+            }
+        } else {
+            if a.x == WALL_R {
+                b.x = std.num.clamp(b.x - need, WALL_L, WALL_R)
+            } else {
+                a.x = std.num.clamp(a.x + need, WALL_L, WALL_R)
+            }
+        }
+    }
+}
+
+// ================================================================ combat
+
+/// The live attack box of `a`, or an empty box when it has none this frame.
+pub fn hitbox(a: Fighter) -> Rect {
+    let m = move_data(a.move_id)
+    if a.state != ST_ATTACK || a.state_t < m.startup || a.state_t >= m.startup + m.active {
+        return Rect { x0: 0, y0: 0, x1: 0, y1: 0 }
+    }
+    if a.facing == 1 {
+        Rect { x0: a.x + m.bx0 * FX, y0: a.y + m.by0 * FX, x1: a.x + m.bx1 * FX, y1: a.y + m.by1 * FX }
+    } else {
+        Rect { x0: a.x - m.bx1 * FX, y0: a.y + m.by0 * FX, x1: a.x - m.bx0 * FX, y1: a.y + m.by1 * FX }
+    }
+}
+
+/// Where `d` can be hit: shorter when crouching, smaller while airborne or falling.
+pub fn hurtbox(d: Fighter) -> Rect {
+    let top = if d.state == ST_FALL { 56 } else if d.crouching == 1 { 58 } else if d.y > 0 { 86 } else { 100 }
+    let bottom = if d.state == ST_FALL { 16 } else { 0 }
+    Rect { x0: d.x - 16 * FX, y0: d.y + bottom * FX, x1: d.x + 16 * FX, y1: d.y + top * FX }
+}
+
+/// Can `d` block an attack of this height right now?
+pub fn can_block(d: Fighter, height: i32) -> bool {
+    let guarding = d.y == 0 && (d.state == ST_BLOCK || (d.state == ST_BLOCKSTUN && (d.input.to_u32() & IN_BLOCK) != 0))
+    if !guarding {
+        return false
+    }
+    if height == H_LOW {
+        d.crouching == 1
+    } else if height == H_AIR {
+        d.crouching == 0
+    } else {
+        true
+    }
+}
+
+pub const HIT_NONE: i32 = 0
+pub const HIT_CLEAN: i32 = 1
+pub const HIT_BLOCKED: i32 = 2
+
+/// Does `a`'s attack connect with `d` this frame, and was it blocked?
+pub fn hit_result(a: Fighter, d: Fighter) -> i32 {
+    if a.state != ST_ATTACK || a.move_hit != 0 {
+        return HIT_NONE
+    }
+    if d.state == ST_DOWN || d.state == ST_KO || d.state == ST_WIN {
+        return HIT_NONE
+    }
+    let hb = hitbox(a)
+    if hb.x1 == hb.x0 {
+        return HIT_NONE
+    }
+    if !hb.overlaps(hurtbox(d)) {
+        return HIT_NONE
+    }
+    let m = move_data(a.move_id)
+    if can_block(d, m.height) { HIT_BLOCKED } else { HIT_CLEAN }
+}
+
+priv fn apply_hit(mut g: Game, mut att: Fighter, mut def: Fighter, m: Move, dir: i32, r: i32) {
+    if r == HIT_NONE {
+        return
+    }
+    att.move_hit = 1
+    let hb = hitbox(att)
+    g.event_x = (hb.x0 + hb.x1) / 2
+    g.event_y = (hb.y0 + hb.y1) / 2
+    g.event_t = 12
+    if r == HIT_BLOCKED {
+        set_state(mut def, ST_BLOCKSTUN)
+        def.state_t = 0
+        def.stun = m.blockstun
+        def.vx = dir * m.push
+        g.hitstop = std.num.max(g.hitstop, 5)
+        g.event = EV_BLOCK
+    } else {
+        let dmg = std.num.min(m.damage, def.health)
+        def.health -= dmg
+        def.damage_taken += dmg
+        att.hits_landed += 1
+        def.move_id = MV_NONE
+        if m.knockdown || def.y > 0 || def.health == 0 {
+            def.state = ST_FALL
+            def.state_t = 0
+            def.crouching = 0
+            def.vy = std.num.max(m.launch, 1152)
+            def.vx = dir * std.num.max(m.push, 512)
+        } else {
+            set_state(mut def, ST_HITSTUN)
+            def.state_t = 0
+            def.stun = m.hitstun
+            def.vx = dir * m.push
+        }
+        g.hitstop = std.num.max(g.hitstop, if m.knockdown { 11 } else { 8 })
+        g.shake = std.num.max(g.shake, m.damage / 10)
+        g.event = EV_HIT
+    }
+    // A defender pinned against a wall cannot slide, so the attacker is pushed back instead.
+    let pinned = (dir == 1 && def.x >= WALL_R - 2 * FX) || (dir == -1 && def.x <= WALL_L + 2 * FX)
+    if pinned && att.y == 0 {
+        att.vx = 0 - dir * m.push
+    }
+}

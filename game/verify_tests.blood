@@ -1,0 +1,175 @@
+namespace bloodsport
+
+// Verification of small combat models with Blood's `verify` package.
+//
+// The model below does not re-implement any rules: every transition calls the real engine
+// `step`. It narrows the world so the reachable state space is finite and small enough to walk
+// completely: both fighters start close together with low health (so every line of play ends in a
+// KO quickly), each picks from a five-input alphabet every frame, and purely cosmetic counters
+// (frame, timer, event, shake) are cleared so equal positions merge. Exhaustive exploration then
+// checks the safety rules on *every* reachable state, not just on sampled replays.
+
+pub const MAX_MOVE_DAMAGE: i32 = 140
+pub const EXCHANGE_HEALTH: i32 = 50
+
+/// The real game plus the damage each fighter took on the last frame (for the per-hit rules).
+@derive(Eq, Hash, Copy)
+pub struct Exchange {
+    pub g: Game,
+    pub dmg1: i32 = 0,
+    pub dmg2: i32 = 0,
+}
+
+/// One frame of input: an index into `ALPHABET` for each player.
+@derive(Eq, Ord, Hash, Copy)
+pub struct Inputs { pub a: u8, pub b: u8 }
+
+pub const ALPHABET_LEN: u8 = 5
+
+/// neutral, standing block, crouching block, jab, sweep.
+pub fn alphabet(i: u8) -> u32 {
+    match (i) {
+        0 => 0u32,
+        1 => IN_BLOCK,
+        2 => IN_DOWN | IN_BLOCK,
+        3 => IN_PUNCH,
+        _ => IN_DOWN | IN_KICK,
+    }
+}
+
+pub fn exchange_start(gap: i32) -> Game {
+    let g = new_game(0)
+    g.phase = PH_FIGHT
+    g.phase_t = 0
+    g.p1.x = (192 - gap / 2) * FX
+    g.p2.x = (192 + gap / 2) * FX
+    g.p1.health = EXCHANGE_HEALTH
+    g.p2.health = EXCHANGE_HEALTH
+    g
+}
+
+/// Clears fields that never feed back into the rules, so equivalent states compare equal.
+/// Each line is justified by where `sim.blood` reads the field (audited for v0.1):
+/// - frame, event*, shake, damage_taken, hits_landed: written, never read by the rules.
+/// - phase_t: read only in INTRO/FINISH/ROUND_OVER/MATCH_OVER; the model stops at the end of FIGHT.
+/// - timer: frozen, so this model has no time-outs (time-outs have their own unit tests).
+/// - state_t: read only while ATTACK (move timing) or DOWN (get-up delay).
+/// - input: overwritten at the top of every `step` before anything reads it.
+/// - prev_input: read only through `pressed`, for the PUNCH, KICK and START bits.
+pub fn canonical_fighter(f0: Fighter) -> Fighter {
+    let f = f0
+    f.damage_taken = 0
+    f.hits_landed = 0
+    if f.state != ST_ATTACK && f.state != ST_DOWN { f.state_t = 0 }
+    f.input = 0
+    f.prev_input = (f.prev_input.to_u32() & (IN_PUNCH | IN_KICK | IN_START)).to_i32()
+    f
+}
+
+pub fn canonical_game(g0: Game) -> Game {
+    let g = g0
+    g.frame = 0
+    g.timer = ROUND_FRAMES
+    g.phase_t = 0
+    g.event = EV_NONE
+    g.event_x = 0
+    g.event_y = 0
+    g.event_t = 0
+    g.shake = 0
+    g.p1 = canonical_fighter(g.p1)
+    g.p2 = canonical_fighter(g.p2)
+    g
+}
+
+pub fn exchange_step(s: Exchange, a: Inputs, chip: i32) -> Exchange {
+    let g = s.g
+    step(mut g, alphabet(a.a), alphabet(a.b))
+    // `chip` > 0 plants a bug for the mutation gate: blocked hits leak damage.
+    if chip > 0 {
+        if g.p1.state == ST_BLOCKSTUN && g.p1.state_t == 0 { g.p1.health = std.num.max(0, g.p1.health - chip) }
+        if g.p2.state == ST_BLOCKSTUN && g.p2.state_t == 0 { g.p2.health = std.num.max(0, g.p2.health - chip) }
+    }
+    Exchange { g: canonical_game(g), dmg1: s.g.p1.health - g.p1.health, dmg2: s.g.p2.health - g.p2.health }
+}
+
+pub fn exchange_check(s: Exchange, mut broken: Vec<verify.FailureId>) {
+    let g = s.g
+    if g.p1.health < 0 || g.p1.health > MAX_HEALTH || g.p2.health < 0 || g.p2.health > MAX_HEALTH {
+        broken.push(verify.FailureId.invariant("health", verify.FailureKind.Custom("out-of-range")))
+    }
+    if s.dmg1 < 0 || s.dmg2 < 0 {
+        broken.push(verify.FailureId.invariant("health", verify.FailureKind.Custom("healed-mid-round")))
+    }
+    if s.dmg1 > MAX_MOVE_DAMAGE || s.dmg2 > MAX_MOVE_DAMAGE {
+        broken.push(verify.FailureId.invariant("damage", verify.FailureKind.Custom("over-max-move")))
+    }
+    if (g.p1.state == ST_BLOCKSTUN && s.dmg1 > 0) || (g.p2.state == ST_BLOCKSTUN && s.dmg2 > 0) {
+        broken.push(verify.FailureId.invariant("block", verify.FailureKind.Custom("blocked-but-damaged")))
+    }
+    if g.p1.y == 0 && g.p2.y == 0 && std.i32.abs(g.p1.x - g.p2.x) < 2 * PUSH_HALF - 2 {
+        broken.push(verify.FailureId.invariant("space", verify.FailureKind.Custom("pushbox-overlap")))
+    }
+    if g.p1.x < WALL_L || g.p1.x > WALL_R || g.p2.x < WALL_L || g.p2.x > WALL_R {
+        broken.push(verify.FailureId.invariant("space", verify.FailureKind.Custom("through-wall")))
+    }
+    if g.phase == PH_FINISH && g.p1.health > 0 && g.p2.health > 0 {
+        broken.push(verify.FailureId.invariant("round", verify.FailureKind.Custom("finish-without-ko")))
+    }
+}
+
+@derive(Copy)
+pub struct ExchangeModel { pub gap: i32, pub chip: i32 = 0 }
+
+impl verify.Model<Exchange, Inputs> for ExchangeModel {
+    fn init(m: Self, mut out: Vec<Exchange>) { out.push(Exchange { g: canonical_game(exchange_start(m.gap)) }) }
+    fn actions(m: Self, s: Exchange, mut out: Vec<Inputs>) {
+        // Once the round is decided the exchange is over: no more moves.
+        if s.g.phase != PH_FIGHT { return }
+        for a: u8 in 0..ALPHABET_LEN {
+            for b: u8 in 0..ALPHABET_LEN { out.push(Inputs { a, b }) }
+        }
+    }
+    fn step(m: Self, s: Exchange, a: Inputs) -> Option<Exchange> { .Some(exchange_step(s, a, m.chip)) }
+    fn check(m: Self, s: Exchange, mut broken: Vec<verify.FailureId>) { exchange_check(s, mut broken) }
+}
+
+impl verify.Named<Inputs> for ExchangeModel {
+    fn action_name(_m: Self, a: Inputs) -> str { "p1:${a.a} p2:${a.b}" }
+}
+
+test "every reachable close-range exchange keeps the combat rules (exhaustive)" {
+    let sp = verify.spec<ExchangeModel, Exchange, Inputs>(ExchangeModel { gap: 44 })
+    let found = sp.try_explore(.{ name: "exchange", max_states: .Some(4000000) })
+    let assert .Proved { stats: .Graph { states, edges, depth, .. } } = found.verdict
+    assert states > 800000u64
+    assert edges > states
+    assert depth > 200
+}
+
+test "the mutation gate: leaking chip damage through a block is caught" {
+    let proof = verify.spec<ExchangeModel, Exchange, Inputs>(ExchangeModel { gap: 44, chip: 5 })
+        .try_explore(.{ name: "exchange", max_states: .Some(4000000) }).verdict
+    verify.breaks("chip-through-block", proof, .{ op: .Some("block") }).assert_caught()
+}
+
+// ---------------------------------------------------------------- property test over random input tapes
+
+test "random input tapes never break the per-frame combat rules" {
+    verify.property(.{ name: "combat", seed: 1990, trials: 150 }) { mut t =>
+        let g = exchange_start(40 + t.pick(120).to_i32())
+        g.p1.health = MAX_HEALTH
+        g.p2.health = MAX_HEALTH
+        let ok = true
+        let frames = 120 + t.pick(480)
+        for _i in 0..frames {
+            let before = g
+            step(mut g, t.pick(128).to_u32(), t.pick(128).to_u32())
+            let broken: Vec<verify.FailureId> = []
+            exchange_check(Exchange { g, dmg1: before.p1.health - g.p1.health, dmg2: before.p2.health - g.p2.health }, mut broken)
+            if g.phase == PH_FIGHT || g.phase == PH_FINISH {
+                if broken.len() > 0u64 { ok = false }
+            }
+        }
+        ok
+    }
+}

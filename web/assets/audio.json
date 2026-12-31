@@ -1,0 +1,39 @@
+{
+  "_comment": "Paths are relative to web/assets/. Files under licensed/ are git-ignored; any missing file falls back to the synthesized sound. Add more files to a cue for random variation.",
+  "sfxVolume": 0.9,
+  "musicVolume": 0.32,
+  "cues": {
+    "hit_light": [
+      "licensed/hit_light.wav"
+    ],
+    "hit_heavy": [
+      "licensed/hit_heavy.wav",
+      "licensed/hit_heavy2.wav"
+    ],
+    "block": [
+      "licensed/block.wav"
+    ],
+    "whoosh": [
+      "licensed/whoosh1.wav",
+      "licensed/whoosh2.wav",
+      "licensed/whoosh3.wav",
+      "licensed/whoosh4.wav"
+    ],
+    "fall": [
+      "licensed/fall.wav"
+    ],
+    "ko": [
+      "licensed/ko.wav"
+    ],
+    "fight_call": [
+      "licensed/fight_call.wav"
+    ],
+    "menu": [
+      "licensed/menu.wav"
+    ]
+  },
+  "music": {
+    "menu": "licensed/music_menu.wav",
+    "fight": "licensed/music_fight.mp3"
+  }
+}

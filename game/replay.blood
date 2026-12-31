@@ -1,0 +1,81 @@
+namespace bloodsport
+
+// Deterministic replays: scripted inputs, a state checksum, and a runner. The same seed must give
+// the same checksum in native tests, the native CLI and the browser's WebAssembly build.
+
+@overflow(wrap)
+priv fn mix(h: u32, v: i32) -> u32 {
+    (h ^ v.to_u32()) * 16777619
+}
+
+@overflow(wrap)
+priv fn hash3(a: u32, b: u32, c: u32) -> u32 {
+    let h = (a * 2654435761) ^ (b * 2246822519) ^ (c * 3266489917)
+    h ^= h >> 15
+    h *= 2246822519
+    h ^= h >> 13
+    h
+}
+
+pub fn fighter_hash(h0: u32, f: Fighter) -> u32 {
+    let h = h0
+    h = mix(h, f.x)
+    h = mix(h, f.y)
+    h = mix(h, f.vx)
+    h = mix(h, f.vy)
+    h = mix(h, f.facing)
+    h = mix(h, f.state)
+    h = mix(h, f.state_t)
+    h = mix(h, f.crouching)
+    h = mix(h, f.move_id)
+    h = mix(h, f.move_hit)
+    h = mix(h, f.air_used)
+    h = mix(h, f.stun)
+    h = mix(h, f.health)
+    h = mix(h, f.wins)
+    h = mix(h, f.prev_input)
+    h = mix(h, f.input)
+    h = mix(h, f.damage_taken)
+    h = mix(h, f.hits_landed)
+    mix(h, f.character)
+}
+
+/// FNV-1a over every gameplay field of the match.
+pub fn checksum(g: Game) -> u32 {
+    let h: u32 = 2166136261
+    h = mix(h, g.frame)
+    h = mix(h, g.phase)
+    h = mix(h, g.phase_t)
+    h = mix(h, g.round)
+    h = mix(h, g.timer)
+    h = mix(h, g.hitstop)
+    h = mix(h, g.round_winner)
+    h = mix(h, g.match_winner)
+    h = mix(h, g.rng.to_i32())
+    h = mix(h, g.ai_plan)
+    h = mix(h, g.ai_t)
+    h = fighter_hash(h, g.p1)
+    fighter_hash(h, g.p2)
+}
+
+/// A scripted "button masher": holds a pseudo-random but plausible input for 6 frames at a time.
+pub fn script_input(seed: u32, frame: i32, player: u32) -> u32 {
+    let r = hash3(seed, (frame / 6).to_u32(), player)
+    let dir = r % 10
+    let bits: u32 = if dir < 3 { IN_RIGHT } else if dir < 5 { IN_LEFT } else if dir == 5 { IN_DOWN } else if dir == 6 { IN_UP | IN_RIGHT } else { 0 }
+    let act = (r >> 8) % 12
+    let press: u32 = if act == 0 { IN_PUNCH } else if act == 1 { IN_KICK } else if act == 2 { IN_BLOCK } else if act == 3 { IN_DOWN | IN_PUNCH } else if act == 4 { IN_DOWN | IN_KICK } else { 0 }
+    // Release every other frame of the hold so presses register as fresh edges.
+    if frame % 2 == 0 { bits | press } else { bits }
+}
+
+/// Runs `frames` frames of scripted input from a fresh match and returns the final state.
+pub fn run_script(seed: u32, frames: i32, mode: i32) -> Game {
+    let g = new_game(mode)
+    g.rng = seed | 1
+    for i in 0..frames {
+        let start: u32 = if g.phase == PH_MATCH_OVER { IN_START } else { 0 }
+        step(mut g, script_input(seed, i, 1) | start, script_input(seed, i, 2))
+    }
+    g
+}

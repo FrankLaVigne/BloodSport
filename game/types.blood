@@ -1,0 +1,130 @@
+namespace bloodsport
+
+// ---------------------------------------------------------------- units
+// Positions and speeds are fixed point: 256 sub-units per screen pixel. Integer-only maths keeps the
+// simulation bit-for-bit identical on native and WebAssembly builds (deterministic replays).
+pub const FX: i32 = 256
+pub const SCREEN_W: i32 = 384
+pub const SCREEN_H: i32 = 224
+pub const FLOOR_Y: i32 = 204
+pub const WALL_L: i32 = 24 * 256
+pub const WALL_R: i32 = 360 * 256
+pub const PUSH_HALF: i32 = 15 * 256
+pub const START_X1: i32 = 128 * 256
+pub const START_X2: i32 = 256 * 256
+
+pub const MAX_HEALTH: i32 = 1000
+pub const ROUND_FRAMES: i32 = 99 * 60
+pub const WINS_NEEDED: i32 = 2
+
+pub const WALK_FWD: i32 = 512
+pub const WALK_BACK: i32 = 384
+pub const JUMP_VY: i32 = 2304
+pub const JUMP_VX: i32 = 640
+pub const GRAVITY: i32 = 128
+pub const FRICTION: i32 = 48
+
+// ---------------------------------------------------------------- input bits (one u32 per player per frame)
+pub const IN_LEFT: u32 = 1
+pub const IN_RIGHT: u32 = 2
+pub const IN_UP: u32 = 4
+pub const IN_DOWN: u32 = 8
+pub const IN_PUNCH: u32 = 16
+pub const IN_KICK: u32 = 32
+pub const IN_BLOCK: u32 = 64
+pub const IN_START: u32 = 128
+
+// ---------------------------------------------------------------- fighter states
+pub const ST_IDLE: i32 = 0
+pub const ST_WALK: i32 = 1
+pub const ST_CROUCH: i32 = 2
+pub const ST_JUMP: i32 = 3
+pub const ST_ATTACK: i32 = 4
+pub const ST_BLOCK: i32 = 5
+pub const ST_HITSTUN: i32 = 6
+pub const ST_BLOCKSTUN: i32 = 7
+pub const ST_FALL: i32 = 8
+pub const ST_DOWN: i32 = 9
+pub const ST_KO: i32 = 10
+pub const ST_WIN: i32 = 11
+
+// ---------------------------------------------------------------- match phases
+pub const PH_INTRO: i32 = 0
+pub const PH_FIGHT: i32 = 1
+pub const PH_FINISH: i32 = 2
+pub const PH_ROUND_OVER: i32 = 3
+pub const PH_MATCH_OVER: i32 = 4
+
+pub const INTRO_FRAMES: i32 = 110
+pub const FINISH_FRAMES: i32 = 120
+pub const ROUND_OVER_FRAMES: i32 = 150
+
+// ---------------------------------------------------------------- events for the renderer
+pub const EV_NONE: i32 = 0
+pub const EV_HIT: i32 = 1
+pub const EV_BLOCK: i32 = 2
+pub const EV_KO: i32 = 3
+
+/// One fighter. Every field is an i32 so the browser can read the struct at 4-byte strides; the
+/// generated header (`build/bloodsport.h`) is the source of truth for the layout.
+@repr(C) @derive(Copy, Eq, Hash)
+pub struct Fighter {
+    pub x: i32 = 0
+    pub y: i32 = 0
+    pub vx: i32 = 0
+    pub vy: i32 = 0
+    pub facing: i32 = 1
+    pub state: i32 = 0
+    pub state_t: i32 = 0
+    pub crouching: i32 = 0
+    pub move_id: i32 = 0
+    pub move_hit: i32 = 0
+    pub air_used: i32 = 0
+    pub stun: i32 = 0
+    pub health: i32 = 1000
+    pub wins: i32 = 0
+    pub prev_input: i32 = 0
+    pub input: i32 = 0
+    pub damage_taken: i32 = 0
+    pub hits_landed: i32 = 0
+    pub character: i32 = 0
+}
+
+/// The whole match. The browser allocates one of these in WebAssembly memory and passes it to
+/// `bs_step` every 1/60 s; nothing lives in globals.
+@repr(C) @derive(Copy, Eq, Hash)
+pub struct Game {
+    pub frame: i32 = 0
+    pub phase: i32 = 0
+    pub phase_t: i32 = 0
+    pub round: i32 = 1
+    pub timer: i32 = 5940
+    pub hitstop: i32 = 0
+    pub shake: i32 = 0
+    pub round_winner: i32 = 0
+    pub match_winner: i32 = 0
+    pub event: i32 = 0
+    pub event_x: i32 = 0
+    pub event_y: i32 = 0
+    pub event_t: i32 = 0
+    pub mode: i32 = 0
+    pub rng: u32 = 1
+    pub ai_level: i32 = 1
+    pub ai_plan: i32 = 0
+    pub ai_t: i32 = 0
+    pub p1: Fighter = Fighter {}
+    pub p2: Fighter = Fighter {}
+}
+
+/// An axis-aligned box in world fixed-point units; y grows upward from the floor.
+@derive(Copy, Eq)
+pub struct Rect {
+    pub x0: i32
+    pub y0: i32
+    pub x1: i32
+    pub y1: i32
+}
+
+pub fn Rect.overlaps(a: Rect, b: Rect) -> bool {
+    a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
+}

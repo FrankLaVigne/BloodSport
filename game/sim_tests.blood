@@ -1,0 +1,301 @@
+namespace bloodsport
+
+// ---------------------------------------------------------------- helpers
+
+/// A match already in the FIGHT phase with both fighters standing `gap` pixels apart, facing.
+priv fn fight_at(x1: i32, x2: i32) -> Game {
+    let g = new_game(0)
+    g.phase = PH_FIGHT
+    g.phase_t = 0
+    g.p1.x = x1 * FX
+    g.p2.x = x2 * FX
+    g
+}
+
+/// Steps `n` frames with fixed inputs.
+priv fn run(mut g: Game, n: i32, in1: u32, in2: u32) {
+    for _ in 0..n {
+        step(mut g, in1, in2)
+    }
+}
+
+/// Presses then releases: one frame with the bits, then `after` idle frames.
+priv fn tap(mut g: Game, in1: u32, in2: u32, after: i32) {
+    step(mut g, in1, in2)
+    run(mut g, after, 0, 0)
+}
+
+/// Steps until hit-stop is over so the next frame is live again.
+priv fn settle(mut g: Game) {
+    for _ in 0..40 {
+        if g.hitstop == 0 {
+            return
+        }
+        step(mut g, 0, 0)
+    }
+}
+
+// ---------------------------------------------------------------- attack timing
+
+test "every move's frame data adds up and its box faces forward" {
+    for id in 1..MOVE_COUNT {
+        let m = move_data(id)
+        assert m.startup > 0
+        assert m.active > 0
+        assert m.damage > 0 && m.damage <= 200
+        assert m.bx1 > m.bx0 && m.by1 > m.by0
+        assert m.total() == m.startup + m.active + m.recovery
+    }
+}
+
+test "jab hitbox is live on exactly frames startup .. startup+active-1" {
+    let m = move_data(MV_JAB)
+    let g = fight_at(150, 300)
+    step(mut g, IN_PUNCH, 0)
+    assert g.p1.state == ST_ATTACK && g.p1.state_t == 0
+    let live: i32 = 0
+    let first_live: i32 = -1
+    for t in 1..m.total() {
+        step(mut g, 0, 0)
+        assert g.p1.state_t == t
+        let hb = hitbox(g.p1)
+        if hb.x1 > hb.x0 {
+            live += 1
+            if first_live < 0 {
+                first_live = t
+            }
+        }
+    }
+    assert first_live == m.startup
+    assert live == m.active
+    step(mut g, 0, 0)
+    assert g.p1.state == ST_IDLE
+}
+
+test "a jab connects on its first active frame and deals its listed damage" {
+    let m = move_data(MV_JAB)
+    let g = fight_at(150, 190)
+    step(mut g, IN_PUNCH, 0)
+    for _ in 0..(m.startup - 1) {
+        step(mut g, 0, 0)
+        assert g.p2.health == MAX_HEALTH
+    }
+    step(mut g, 0, 0)
+    assert g.p2.health == MAX_HEALTH - m.damage
+    assert g.p2.state == ST_HITSTUN
+    assert g.hitstop > 0
+    assert g.event == EV_HIT
+}
+
+test "a move connects at most once" {
+    let g = fight_at(150, 186)
+    tap(mut g, IN_KICK, 0, 60)
+    assert g.p2.health == MAX_HEALTH - move_data(MV_KICK).damage
+    assert g.p1.hits_landed == 1
+}
+
+test "a jab whiffs over a crouching opponent" {
+    let g = fight_at(150, 190)
+    step(mut g, IN_PUNCH, IN_DOWN)
+    run(mut g, 20, 0, IN_DOWN)
+    assert g.p2.health == MAX_HEALTH
+    assert g.p2.crouching == 1
+}
+
+// ---------------------------------------------------------------- simultaneous hits
+
+test "simultaneous jabs trade: both fighters take damage on the same frame" {
+    let g = fight_at(170, 214)
+    step(mut g, IN_PUNCH, IN_PUNCH)
+    run(mut g, 30, 0, 0)
+    let d = move_data(MV_JAB).damage
+    assert g.p1.health == MAX_HEALTH - d
+    assert g.p2.health == MAX_HEALTH - d
+    assert g.p1.hits_landed == 1 && g.p2.hits_landed == 1
+}
+
+test "a trade between a jab and a kick applies each move's own damage" {
+    let g = fight_at(170, 214)
+    // Kick has the longer startup, so start it early enough that both go live together.
+    let gap = move_data(MV_KICK).startup - move_data(MV_JAB).startup
+    step(mut g, 0, IN_KICK)
+    run(mut g, gap - 1, 0, 0)
+    step(mut g, IN_PUNCH, 0)
+    run(mut g, 40, 0, 0)
+    assert g.p1.health == MAX_HEALTH - move_data(MV_KICK).damage
+    assert g.p2.health == MAX_HEALTH - move_data(MV_JAB).damage
+}
+
+// ---------------------------------------------------------------- blocking
+
+test "a standing block stops a jab: no damage, blockstun, pushback" {
+    let g = fight_at(150, 190)
+    run(mut g, 2, 0, IN_BLOCK)
+    step(mut g, IN_PUNCH, IN_BLOCK)
+    // 4 startup frames, then 5 frames of hit-stop, then the pushback slide.
+    run(mut g, 20, 0, IN_BLOCK)
+    assert g.p2.health == MAX_HEALTH
+    assert g.p2.state == ST_BLOCKSTUN || g.p2.state == ST_BLOCK
+    assert g.p2.x > 190 * FX
+}
+
+test "a sweep beats a standing block but not a crouching block" {
+    let g = fight_at(150, 190)
+    run(mut g, 2, 0, IN_BLOCK)
+    step(mut g, IN_DOWN | IN_KICK, IN_BLOCK)
+    run(mut g, 12, IN_DOWN, IN_BLOCK)
+    assert g.p2.health == MAX_HEALTH - move_data(MV_SWEEP).damage
+
+    let h = fight_at(150, 190)
+    run(mut h, 2, 0, IN_BLOCK | IN_DOWN)
+    step(mut h, IN_DOWN | IN_KICK, IN_BLOCK | IN_DOWN)
+    run(mut h, 12, IN_DOWN, IN_BLOCK | IN_DOWN)
+    assert h.p2.health == MAX_HEALTH
+}
+
+test "can_block follows the height rules" {
+    let f = Fighter { state: ST_BLOCK, crouching: 0 }
+    let c = Fighter { state: ST_BLOCK, crouching: 1 }
+    assert can_block(f, H_HIGH) && can_block(f, H_MID) && can_block(f, H_AIR) && !can_block(f, H_LOW)
+    assert can_block(c, H_HIGH) && can_block(c, H_MID) && can_block(c, H_LOW) && !can_block(c, H_AIR)
+    let idle = Fighter {}
+    assert !can_block(idle, H_MID)
+    let air = Fighter { state: ST_BLOCK, y: 10 }
+    assert !can_block(air, H_MID)
+}
+
+// ---------------------------------------------------------------- knockdowns
+
+test "an uppercut launches, the fighter lands and is invulnerable while down" {
+    let g = fight_at(150, 180)
+    step(mut g, IN_DOWN | IN_PUNCH, 0)
+    run(mut g, 10, IN_DOWN, 0)
+    assert g.p2.state == ST_FALL
+    assert g.p2.health == MAX_HEALTH - move_data(MV_UPPERCUT).damage
+    for _ in 0..120 {
+        if g.p2.state == ST_DOWN {
+            break
+        }
+        step(mut g, 0, 0)
+    }
+    assert g.p2.state == ST_DOWN
+    let before = g.p2.health
+    // Walk in and sweep the downed fighter: nothing may land.
+    let down = Fighter { ..g.p2 }
+    let att = Fighter { state: ST_ATTACK, move_id: MV_SWEEP, state_t: move_data(MV_SWEEP).startup, x: down.x - 30 * FX, facing: 1 }
+    assert hit_result(att, down) == HIT_NONE
+    assert g.p2.health == before
+}
+
+// ---------------------------------------------------------------- rounds and matches
+
+test "a KO ends the round, awards the win and resets positions and health" {
+    let g = fight_at(150, 190)
+    g.p2.health = 30
+    tap(mut g, IN_PUNCH, 0, 0)
+    run(mut g, 10, 0, 0)
+    assert g.phase == PH_FINISH
+    assert g.round_winner == 1
+    assert g.p2.health == 0
+    run(mut g, FINISH_FRAMES, 0, 0)
+    assert g.phase == PH_ROUND_OVER
+    assert g.p1.wins == 1 && g.p2.wins == 0
+    run(mut g, ROUND_OVER_FRAMES, 0, 0)
+    assert g.phase == PH_INTRO
+    assert g.round == 2
+    assert g.p1.health == MAX_HEALTH && g.p2.health == MAX_HEALTH
+    assert g.p1.x == START_X1 && g.p2.x == START_X2
+    assert g.timer == ROUND_FRAMES
+    assert g.p1.wins == 1
+}
+
+priv fn win_round_for_p1(mut g: Game) {
+    // Skip the intro, knock out player 2 and play the round out.
+    for _ in 0..(INTRO_FRAMES + 5) {
+        step(mut g, 0, 0)
+    }
+    g.p1.x = 150 * FX
+    g.p2.x = 190 * FX
+    g.p2.health = 10
+    step(mut g, IN_PUNCH, 0)
+    run(mut g, 10 + FINISH_FRAMES + ROUND_OVER_FRAMES, 0, 0)
+}
+
+test "best of three: two round wins take the match, START restarts it" {
+    let g = new_game(0)
+    win_round_for_p1(mut g)
+    assert g.p1.wins == 1 && g.phase == PH_INTRO
+    win_round_for_p1(mut g)
+    assert g.phase == PH_MATCH_OVER
+    assert g.match_winner == 1
+    assert g.p1.wins == 2
+    run(mut g, 70, 0, 0)
+    step(mut g, IN_START, 0)
+    assert g.phase == PH_INTRO
+    assert g.round == 1
+    assert g.p1.wins == 0 && g.p2.wins == 0
+}
+
+test "the round timer runs out to a draw when health is equal" {
+    let g = fight_at(100, 300)
+    run(mut g, ROUND_FRAMES + 1, 0, 0)
+    assert g.phase == PH_FINISH
+    assert g.round_winner == 3
+    run(mut g, FINISH_FRAMES, 0, 0)
+    assert g.p1.wins == 1 && g.p2.wins == 1
+}
+
+test "time out awards the round to the healthier fighter" {
+    let g = fight_at(100, 300)
+    g.p1.health = 400
+    run(mut g, ROUND_FRAMES + 1, 0, 0)
+    assert g.round_winner == 2
+    assert g.p1.state == ST_KO
+}
+
+// ---------------------------------------------------------------- replays and invariants
+
+test "replays are deterministic: same seed, same state, same checksum" {
+    let a = run_script(42, 6000, 0)
+    let b = run_script(42, 6000, 0)
+    assert a == b
+    assert checksum(a) == checksum(b)
+    let c = run_script(43, 6000, 0)
+    assert checksum(a) != checksum(c)
+    let ai1 = run_script(42, 6000, 1)
+    let ai2 = run_script(42, 6000, 1)
+    assert ai1 == ai2
+}
+
+priv fn check_invariants(g: Game) -> bool {
+    let f1 = g.p1
+    let f2 = g.p2
+    let health_ok = f1.health >= 0 && f1.health <= MAX_HEALTH && f2.health >= 0 && f2.health <= MAX_HEALTH
+    let walls_ok = f1.x >= WALL_L && f1.x <= WALL_R && f2.x >= WALL_L && f2.x <= WALL_R
+    let ground_ok = f1.y >= 0 && f2.y >= 0
+    let wins_ok = f1.wins >= 0 && f1.wins <= WINS_NEEDED && f2.wins >= 0 && f2.wins <= WINS_NEEDED
+    let timer_ok = g.timer >= 0 && g.timer <= ROUND_FRAMES
+    let state_ok = f1.state >= ST_IDLE && f1.state <= ST_WIN && f2.state >= ST_IDLE && f2.state <= ST_WIN
+    let damage_ok = f1.damage_taken == MAX_HEALTH - f1.health || g.round > 1 || g.phase == PH_MATCH_OVER
+    health_ok && walls_ok && ground_ok && wins_ok && timer_ok && state_ok && damage_ok
+}
+
+test "invariants hold on every frame of seeded random matches" (seed: u64) {
+    let g = new_game((seed % 2).to_i32())
+    g.rng = seed.to_u32() | 1
+    for i in 0..8000 {
+        let start: u32 = if g.phase == PH_MATCH_OVER { IN_START } else { 0 }
+        step(mut g, script_input(seed.to_u32(), i.to_i32(), 1) | start, script_input(seed.to_u32() + 99, i.to_i32(), 2))
+        assert check_invariants(g)
+    }
+}
+
+test "grounded fighters never overlap their pushboxes" (seed: u64) {
+    let g = new_game(0)
+    for i in 0..4000 {
+        step(mut g, script_input(seed.to_u32(), i.to_i32(), 1), script_input(seed.to_u32(), i.to_i32(), 2))
+        if g.p1.y == 0 && g.p2.y == 0 {
+            assert std.i32.abs(g.p1.x - g.p2.x) >= 2 * PUSH_HALF - 2
+        }
+    }
+}

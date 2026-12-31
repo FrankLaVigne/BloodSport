@@ -1,0 +1,13 @@
+# native build output (rebuild with tools/build.sh)
+/build/
+# local tools
+/.venv/
+__pycache__/
+# licensed third-party media (Envato etc.): never committed, see docs/ASSETS.md
+/web/assets/licensed/
+*.wav
+# pipeline test output (regenerate with tools/make_test_art.py)
+/art-test/
+/web/assets/sprites-test/
+# web/build/ (bloodsport.wasm + layout.json) IS tracked on purpose: a fresh clone is playable
+# on any machine with a browser, without installing the Blood toolchain.

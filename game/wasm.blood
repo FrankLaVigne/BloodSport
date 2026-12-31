@@ -1,0 +1,86 @@
+namespace bloodsport.wasm
+
+// The browser-facing surface. JavaScript allocates a Game with `blood_alloc(bs_state_size(), 16)`,
+// calls `bs_init` once and `bs_step` 60 times a second, and reads fields at the offsets in
+// build/layout.json (generated from the header Blood emits). No globals: the state is the pointer.
+
+/// Debug geometry for the renderer: hurt and hit boxes for both fighters, in world fixed point.
+@repr(C) @derive(Copy)
+pub struct Boxes {
+    pub hurt1_x0: i32 = 0
+    pub hurt1_y0: i32 = 0
+    pub hurt1_x1: i32 = 0
+    pub hurt1_y1: i32 = 0
+    pub hit1_x0: i32 = 0
+    pub hit1_y0: i32 = 0
+    pub hit1_x1: i32 = 0
+    pub hit1_y1: i32 = 0
+    pub hurt2_x0: i32 = 0
+    pub hurt2_y0: i32 = 0
+    pub hurt2_x1: i32 = 0
+    pub hurt2_y1: i32 = 0
+    pub hit2_x0: i32 = 0
+    pub hit2_y0: i32 = 0
+    pub hit2_x1: i32 = 0
+    pub hit2_y1: i32 = 0
+}
+
+@export("bs_state_size")
+pub fn state_size() -> u32 {
+    std.mem.size_of<bloodsport.Game>().to_u32()
+}
+
+@export("bs_boxes_size")
+pub fn boxes_size() -> u32 {
+    std.mem.size_of<Boxes>().to_u32()
+}
+
+@export("bs_init")
+pub fn init(mut g: bloodsport.Game, mode: i32, seed: u32) {
+    g = bloodsport.new_game(mode)
+    g.rng = seed | 1
+}
+
+@export("bs_step")
+pub fn step(mut g: bloodsport.Game, in1: u32, in2: u32) {
+    bloodsport.step(mut g, in1, in2)
+}
+
+@export("bs_set_options")
+pub fn set_options(mut g: bloodsport.Game, mode: i32, ai_level: i32, c1: i32, c2: i32) {
+    g.mode = mode
+    g.ai_level = ai_level
+    g.p1.character = c1
+    g.p2.character = c2
+}
+
+@export("bs_restart")
+pub fn restart(mut g: bloodsport.Game) {
+    bloodsport.restart_match(mut g)
+}
+
+@export("bs_boxes")
+pub fn boxes(g: bloodsport.Game, mut b: Boxes) {
+    let h1 = bloodsport.hurtbox(g.p1)
+    let a1 = bloodsport.hitbox(g.p1)
+    let h2 = bloodsport.hurtbox(g.p2)
+    let a2 = bloodsport.hitbox(g.p2)
+    b = Boxes {
+        hurt1_x0: h1.x0, hurt1_y0: h1.y0, hurt1_x1: h1.x1, hurt1_y1: h1.y1
+        hit1_x0: a1.x0, hit1_y0: a1.y0, hit1_x1: a1.x1, hit1_y1: a1.y1
+        hurt2_x0: h2.x0, hurt2_y0: h2.y0, hurt2_x1: h2.x1, hurt2_y1: h2.y1
+        hit2_x0: a2.x0, hit2_y0: a2.y0, hit2_x1: a2.x1, hit2_y1: a2.y1
+    }
+}
+
+@export("bs_checksum")
+pub fn checksum(g: bloodsport.Game) -> u32 {
+    bloodsport.checksum(g)
+}
+
+/// Runs a scripted replay inside WebAssembly and returns its checksum, so the page can prove the
+/// browser build matches the native build frame for frame.
+@export("bs_replay_checksum")
+pub fn replay_checksum(seed: u32, frames: i32, mode: i32) -> u32 {
+    bloodsport.checksum(bloodsport.run_script(seed, frames, mode))
+}
