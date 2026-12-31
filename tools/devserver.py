@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Local development server for web/: loopback only, no caching (so edited modules always reload),
-correct MIME type for .wasm. Usage: python3 tools/devserver.py [port]"""
+"""Local development server for web/: no caching (so edited modules always reload), correct MIME
+type for .wasm. Loopback only unless a host is given.
+Usage: python3 tools/devserver.py [port] [host]   (host 0.0.0.0 = reachable through tools/lan_forward.ps1)"""
 import functools
 import http.server
 import sys
@@ -24,10 +25,11 @@ class NoCache(http.server.SimpleHTTPRequestHandler):
 
 def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8137
+    host = sys.argv[2] if len(sys.argv) > 2 else "127.0.0.1"
     root = Path(__file__).resolve().parent.parent / "web"
     handler = functools.partial(NoCache, directory=str(root))
-    with http.server.ThreadingHTTPServer(("127.0.0.1", port), handler) as httpd:
-        print(f"BLOODSPORT dev server: http://localhost:{port}/  (serving {root}, loopback only)", flush=True)
+    with http.server.ThreadingHTTPServer((host, port), handler) as httpd:
+        print(f"BLOODSPORT dev server: http://localhost:{port}/  (serving {root}, bound to {host})", flush=True)
         httpd.serve_forever()
 
 
