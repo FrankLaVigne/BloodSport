@@ -1,6 +1,6 @@
 # Testing and verification
 
-All tests are written in Blood with its built-in `test` blocks and run with `blood test` (21 tests,
+All tests are written in Blood with its built-in `test` blocks and run with `blood test` (25 tests,
 about 11 s uncached on the development machine, under 1 s when Blood's verdict cache hits). They call the same
 engine functions the WebAssembly build exports; nothing is mocked.
 
@@ -40,9 +40,16 @@ A test declared `test "name" (seed: u64)` runs once per seed (0 to 7 by default)
 replayable seed.
 
 * **invariants hold on every frame of seeded random matches**: 8,000 frames of scripted random
-  input per seed (alternating 2P and vs CPU), checking health bounds, walls, ground, win counts,
+  input per seed (rotating 2P, vs CPU and CPU vs CPU), checking health bounds, walls, ground, win counts,
   timer range, valid states and damage bookkeeping on every frame.
 * **grounded fighters never overlap their pushboxes**: 4,000 frames per seed.
+* **cpu vs cpu: both fighters act and every match reaches a result**: per seed, a hard-CPU mirror
+  match with no human input must reach MATCH OVER with a valid winner inside 20,000 frames.
+* **cpu vs cpu: both sides land hits**: per seed, each CPU lands at least one hit over a match.
+
+CPU-vs-CPU unit tests: **replays are deterministic** (same seed, identical 232-byte state) and
+**human inputs other than START are ignored** (mashing buttons during a CPU-vs-CPU match leaves the
+state bit-for-bit identical to no input).
 
 ## 3. Property testing with `pkg/verify` (`game/verify_tests.blood`)
 

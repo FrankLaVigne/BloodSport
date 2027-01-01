@@ -28,7 +28,11 @@ if (spriteSet !== "off") {
 console.log("[bloodsport] determinism", det);
 
 const LEVELS = ["EASY", "NORMAL", "HARD"];
-const ui = { screen: "title", menu: 0, mode: 1, level: 1, pick: [0, 1], ready: [false, false], debug: false, paused: false, frame: 0 };
+const ui = { screen: "title", menu: 0, mode: 1, level: 1, pick: [0, 1], ready: [false, false], debug: false, paused: false, frame: 0, demo: false, idle: 0 };
+const MENU = ["1 PLAYER  VS  CPU", "2 PLAYERS", "CPU  VS  CPU"]; // + the CPU level line
+const DEMO_AFTER = 60 * 12;      // title idle time before the attract demo starts (frames)
+const DEMO_HOLD_END = 60 * 4;    // how long the demo lingers on the match result
+let prevAny = false;
 let prevKeys = new Set();
 let prevBits = { p1: 0, p2: 0 };
 let stepTimes = [];
@@ -39,23 +43,35 @@ window.bloodsport = { engine, ui, det }; // handy from the devtools console
 function edge(code) { return input.isDown(code) && !prevKeys.has(code); }
 function edgeBit(bits, prev, bit) { return (bits & bit) && !(prev & bit); }
 
-function startFight() {
+function startFight(level = ui.level) {
   engine.init(ui.mode, (Date.now() & 0x7fffffff) | 1);
-  engine.options(ui.mode, ui.level, ui.pick[0], ui.pick[1]);
+  engine.options(ui.mode, level, ui.pick[0], ui.pick[1]);
   gfx.resetFx();
   ui.screen = "fight"; ui.paused = false;
   lastPhase = -1;
 }
 
+/** Mode 2 with random sides: used by the CPU VS CPU menu item and by the attract demo. */
+function startCpuVsCpu(demo) {
+  ui.mode = 2; ui.demo = demo;
+  ui.pick = Math.random() < 0.5 ? [0, 1] : [1, 0];
+  startFight(demo ? 2 : ui.level);
+}
+
+function toTitle() { ui.screen = "title"; ui.paused = false; ui.demo = false; ui.idle = 0; }
+
 // ---------------------------------------------------------------- per-screen updates (60 Hz)
 
 function updateTitle(b) {
   const up = edgeBit(b.p1 | b.p2, prevBits.p1 | prevBits.p2, C.IN_UP), down = edgeBit(b.p1 | b.p2, prevBits.p1 | prevBits.p2, C.IN_DOWN);
-  if (up) { ui.menu = (ui.menu + 2) % 3; sfx.menu(); }
-  if (down) { ui.menu = (ui.menu + 1) % 3; sfx.menu(); }
+  const n = MENU.length + 1;
+  if (b.p1 | b.p2 || input.any()) ui.idle = 0; else if (++ui.idle >= DEMO_AFTER) { startCpuVsCpu(true); return; }
+  if (up) { ui.menu = (ui.menu + n - 1) % n; sfx.menu(); }
+  if (down) { ui.menu = (ui.menu + 1) % n; sfx.menu(); }
   const lr = edgeBit(b.p1 | b.p2, prevBits.p1 | prevBits.p2, C.IN_LEFT) || edgeBit(b.p1 | b.p2, prevBits.p1 | prevBits.p2, C.IN_RIGHT);
   const ok = edgeBit(b.p1 | b.p2, prevBits.p1 | prevBits.p2, C.IN_START) || edgeBit(b.p1 | b.p2, prevBits.p1 | prevBits.p2, C.IN_PUNCH);
-  if (ui.menu === 2 && (lr || ok)) { ui.level = (ui.level + (edgeBit(b.p1 | b.p2, prevBits.p1 | prevBits.p2, C.IN_LEFT) ? 2 : 1)) % 3; sfx.menu(); return; }
+  if (ui.menu === 3 && (lr || ok)) { ui.level = (ui.level + (edgeBit(b.p1 | b.p2, prevBits.p1 | prevBits.p2, C.IN_LEFT) ? 2 : 1)) % 3; sfx.menu(); return; }
+  if (ok && ui.menu === 2) { sfx.announce(); startCpuVsCpu(false); return; }
   if (ok) { ui.mode = ui.menu === 0 ? 1 : 0; ui.screen = "select"; ui.ready = [false, false]; ui.pick = [0, 1]; sfx.announce(); }
 }
 
@@ -73,6 +89,14 @@ function updateSelect(b) {
 }
 
 function updateFight(b) {
+  if (ui.demo) {
+    // Attract mode: any key or button returns to the title; otherwise the CPUs play one match.
+    const any = input.any();
+    if (any && !prevAny) { toTitle(); return; }
+    b = { p1: 0, p2: 0 };
+    const g = engine.snapshot();
+    if (g.phase === C.PH_MATCH_OVER && g.phase_t > DEMO_HOLD_END) { toTitle(); return; }
+  }
   if (edge("KeyP")) ui.paused = !ui.paused;
   if (ui.paused) return;
   if (edge("KeyR")) { engine.restart(); gfx.resetFx(); }
@@ -94,13 +118,14 @@ function updateFight(b) {
 function tick() {
   const b = input.sample();
   ui.frame++;
-  if (edge("Escape")) { ui.screen = "title"; ui.paused = false; }
+  if (edge("Escape")) toTitle();
   if (edge("F1") || edge("Backquote")) ui.debug = !ui.debug;
   sfx.music(ui.screen === "fight" ? "fight" : "menu");
   if (ui.screen === "title") updateTitle(b);
   else if (ui.screen === "select") updateSelect(b);
   else updateFight(b);
   prevBits = b;
+  prevAny = input.any();
   prevKeys = new Set([...["KeyP", "KeyR", "Escape", "F1", "Backquote"].filter((k) => input.isDown(k))]);
 }
 
@@ -115,8 +140,8 @@ function drawTitle() {
   gfx.text("BLOODSPORT", 192, 62, 46, "#b3000f", { lw: 8 });
   ctx.globalAlpha = 1;
   gfx.text("AN ORIGINAL ARCADE FIGHTER · ENGINE WRITTEN IN BLOOD", 192, 92, 8.5, "#d8c8b0", { weight: 400, lw: 2.5 });
-  const items = ["1 PLAYER  VS  CPU", "2 PLAYERS", `CPU LEVEL: ${LEVELS[ui.level]}`];
-  items.forEach((it, i) => gfx.text((ui.menu === i ? "▶ " : "  ") + it, 192, 124 + i * 18, 13, ui.menu === i ? "#ffd34d" : "#9a8a78", { lw: 3 }));
+  const items = [...MENU, `CPU LEVEL: ${LEVELS[ui.level]}`];
+  items.forEach((it, i) => gfx.text((ui.menu === i ? "▶ " : "  ") + it, 192, 110 + i * 16, 12, ui.menu === i ? "#ffd34d" : "#9a8a78", { lw: 3 }));
   gfx.text("P1  WASD · F PUNCH · G KICK · H BLOCK", 192, 184, 8, "#d8c8b0", { weight: 400, lw: 2.5 });
   gfx.text("P2  ARROWS · , PUNCH · . KICK · / BLOCK", 192, 195, 8, "#d8c8b0", { weight: 400, lw: 2.5 });
   gfx.text("ENTER START · ESC MENU · P PAUSE · F1 HITBOXES · GAMEPADS OK", 192, 206, 7, "#a89880", { weight: 400, lw: 2 });
@@ -157,6 +182,10 @@ function drawFight() {
     ];
   }
   gfx.frame(s, { debug: ui.debug, boxes: ui.debug ? engine.boxes() : null, info });
+  if (ui.demo) {
+    if ((ui.frame >> 5) & 1) gfx.text("DEMO PLAY", 192, 196, 14, "#ffd34d", { lw: 3 });
+    else gfx.text("PRESS ANY KEY", 192, 196, 14, "#f0e6d0", { lw: 3 });
+  } else if (s.mode === 2 && s.phase !== C.PH_MATCH_OVER) gfx.text("CPU VS CPU · ESC FOR MENU", 192, 214, 7, "#a89880", { weight: 400, lw: 2 });
   if (ui.paused) { gfx.ctx.fillStyle = "rgba(0,0,0,0.5)"; gfx.ctx.fillRect(0, 0, W, H); gfx.text("PAUSED", 192, 100, 30, "#ffe7a0"); }
 }
 

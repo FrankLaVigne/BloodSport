@@ -55,5 +55,7 @@ export function createInput(C) {
       return { p1: keyBits(KEYMAP.p1) | padBits(ps[0]), p2: keyBits(KEYMAP.p2) | padBits(ps[1]) };
     },
     isDown: (code) => down.has(code),
+    /** True while any key or any gamepad button is held (used to interrupt the attract demo). */
+    any: () => down.size > 0 || pads().some((p) => p.buttons.some((b) => b.pressed)),
   };
 }

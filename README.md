@@ -83,6 +83,18 @@ A/X punch, B/Y kick, bumpers/triggers block, Start = start.
 Rules: best of three rounds, 99-second rounds, 1000 health. Time-out goes to the healthier fighter
 (equal health gives both a round). START restarts a finished match.
 
+### Modes
+
+| Menu item | What happens |
+|---|---|
+| 1 PLAYER VS CPU | You against the CPU at the chosen level |
+| 2 PLAYERS | Local head-to-head on one keyboard (or two gamepads) |
+| CPU VS CPU | Sit back and watch two CPU fighters go at it; START replays, Esc returns to the menu |
+| Attract demo | Leave the title screen alone for 12 seconds and a CPU-vs-CPU demo plays, like an arcade cabinet waiting for a coin. Any key or button returns to the title; after the match it cycles back by itself |
+
+Both CPU fighters run the same deterministic AI in Blood, each with its own plan and both drawing
+from the match's single seeded generator, so a CPU-vs-CPU match replays exactly too.
+
 ## Build and test
 
 ```bash
@@ -94,7 +106,7 @@ tools/build.sh --quick     # same without tests
 
 | Command | What it does |
 |---|---|
-| `blood test` | All 21 tests (unit, seeded property, exhaustive model check, mutation gate) |
+| `blood test` | All 25 tests (unit, seeded property, exhaustive model check, mutation gate) |
 | `blood test 'bloodsport.simultaneous jabs trade'` | One test by name |
 | `BLOOD_NO_VERDICT_CACHE=1 blood test` | Force re-execution (Blood caches passing verdicts by code digest) |
 | `build/bloodsport-native 36000 7` | Native headless replay: frames, seed; prints checksums and ns/frame |
@@ -112,7 +124,7 @@ See [docs/TESTING.md](docs/TESTING.md) for what each test proves.
 | Full test suite, cached | under 1 s |
 | Native simulation | 36 to 50 ns per frame (about 330,000x faster than real time) |
 | WASM in Chrome | 12,000-frame replay check in about 3 ms (about 0.25 µs/frame) |
-| State size | 224 bytes (the entire match) |
+| State size | 232 bytes (the entire match) |
 
 ## Portability
 

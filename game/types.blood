@@ -112,6 +112,9 @@ pub struct Game {
     pub ai_level: i32 = 1
     pub ai_plan: i32 = 0
     pub ai_t: i32 = 0
+    /// Player 1's AI plan, used only in mode 2 (CPU vs CPU); player 2's is ai_plan/ai_t above.
+    pub ai1_plan: i32 = 0
+    pub ai1_t: i32 = 0
     pub p1: Fighter = Fighter {}
     pub p2: Fighter = Fighter {}
 }

@@ -2,7 +2,7 @@ namespace bloodsport
 
 // ================================================================ setup
 
-/// A fresh match. `mode` 0 = two players, 1 = player 1 against the AI.
+/// A fresh match. `mode` 0 = two players, 1 = player 1 against the AI, 2 = AI against AI.
 pub fn new_game(mode: i32) -> Game {
     let g = Game { mode }
     g.p1 = Fighter { x: START_X1, facing: 1, character: 0 }
@@ -29,8 +29,11 @@ pub fn reset_round(mut g: Game) {
 /// Advances the match by exactly one frame. Pure function of (state, inputs): no clock, no globals.
 pub fn step(mut g: Game, in1: u32, in2: u32) {
     g.frame += 1
-    let p2_in = if g.mode == 1 { ai_input(mut g) } else { in2 }
-    g.p1.input = in1.to_i32()
+    // In mode 2 both sides are the CPU; a human START still passes through so a finished
+    // match can be restarted.
+    let p1_in = if g.mode == 2 { ai_input_for(mut g, 1) | (in1 & IN_START) } else { in1 }
+    let p2_in = if g.mode == 1 { ai_input(mut g) } else if g.mode == 2 { ai_input_for(mut g, 2) | (in2 & IN_START) } else { in2 }
+    g.p1.input = p1_in.to_i32()
     g.p2.input = p2_in.to_i32()
     // Read START as a fresh press now, before this frame's inputs become next frame's prev_input.
     let start = pressed_raw(g.p1, IN_START) || pressed_raw(g.p2, IN_START)

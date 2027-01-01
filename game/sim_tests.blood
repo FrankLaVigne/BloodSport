@@ -267,6 +267,64 @@ test "replays are deterministic: same seed, same state, same checksum" {
     assert ai1 == ai2
 }
 
+// ---------------------------------------------------------------- CPU vs CPU (mode 2)
+
+/// Runs a CPU-vs-CPU match with no human input until it ends (or `limit` frames pass).
+priv fn cpu_match(seed: u32, limit: i32) -> Game {
+    let g = new_game(2)
+    g.rng = seed | 1
+    g.ai_level = 2
+    let i = 0
+    while i < limit && g.phase != PH_MATCH_OVER {
+        step(mut g, 0, 0)
+        i += 1
+    }
+    g
+}
+
+test "cpu vs cpu: both fighters act and every match reaches a result" (seed: u64) {
+    // Three full rounds including time-outs fit well inside 20,000 frames.
+    let g = cpu_match(seed.to_u32(), 20000)
+    assert g.phase == PH_MATCH_OVER
+    assert g.match_winner >= 1 && g.match_winner <= 3
+    assert check_invariants(g)
+}
+
+test "cpu vs cpu: replays are deterministic" {
+    let a = cpu_match(7, 20000)
+    let b = cpu_match(7, 20000)
+    assert a == b
+    assert checksum(a) != checksum(cpu_match(8, 20000)) || a.frame != cpu_match(8, 20000).frame
+}
+
+test "cpu vs cpu: human inputs other than START are ignored" {
+    let a = new_game(2)
+    let b = new_game(2)
+    for i in 0..3000 {
+        step(mut a, 0, 0)
+        step(mut b, IN_LEFT | IN_PUNCH | IN_BLOCK, IN_RIGHT | IN_KICK | IN_DOWN)
+    }
+    assert a == b
+}
+
+test "cpu vs cpu: both sides land hits" (seed: u64) {
+    let g = new_game(2)
+    g.rng = seed.to_u32() | 1
+    g.ai_level = 1
+    let hits1: i32 = 0
+    let hits2: i32 = 0
+    let i: i32 = 0
+    while i < 20000 && g.phase != PH_MATCH_OVER {
+        let before1 = g.p1.hits_landed
+        let before2 = g.p2.hits_landed
+        step(mut g, 0, 0)
+        if g.p1.hits_landed > before1 { hits1 += 1 }
+        if g.p2.hits_landed > before2 { hits2 += 1 }
+        i += 1
+    }
+    assert hits1 > 0 && hits2 > 0
+}
+
 priv fn check_invariants(g: Game) -> bool {
     let f1 = g.p1
     let f2 = g.p2
@@ -281,7 +339,7 @@ priv fn check_invariants(g: Game) -> bool {
 }
 
 test "invariants hold on every frame of seeded random matches" (seed: u64) {
-    let g = new_game((seed % 2).to_i32())
+    let g = new_game((seed % 3).to_i32())
     g.rng = seed.to_u32() | 1
     for i in 0..8000 {
         let start: u32 = if g.phase == PH_MATCH_OVER { IN_START } else { 0 }

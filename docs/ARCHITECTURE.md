@@ -11,7 +11,7 @@ flowchart LR
     KB[Keyboard / Gamepad API] --> IN[input.js<br/>keys to input bits]
     IN --> MAIN[main.js<br/>fixed 60 Hz loop,<br/>menus, character select]
     MAIN -->|bs_step state, in1, in2| WASM
-    WASM -->|224-byte Game struct<br/>in linear memory| ENG[engine.js<br/>reads fields at<br/>layout.json offsets]
+    WASM -->|232-byte Game struct<br/>in linear memory| ENG[engine.js<br/>reads fields at<br/>layout.json offsets]
     ENG --> REN[render.js<br/>arena, fighters, HUD,<br/>sparks, shake]
     ENG --> AUD[audio.js<br/>samples or synth]
     REN --> CAN[(Canvas 384x224<br/>integer-scaled)]
@@ -58,9 +58,9 @@ sequenceDiagram
   engine exactly once per 1/60 s and caps catch-up at 6 steps (so a backgrounded tab does not
   fast-forward the match when it returns).
 * **No mutable globals.** Blood has no global mutable state across exported calls, which turned
-  out to be a gift: the whole match is one flat `@repr(C) struct Game` (224 bytes), allocated once
+  out to be a gift: the whole match is one flat `@repr(C) struct Game` (232 bytes), allocated once
   with `blood_alloc` and passed by pointer to every export. Replays, save states and rollback
-  netcode all become "copy 224 bytes".
+  netcode all become "copy 232 bytes".
 * **Determinism.** Integer fixed-point only (256 subunits per pixel), no floats, no clock, no
   host randomness. The CPU opponent uses an LCG seeded from the state. The same inputs give the
   same checksum natively and in WebAssembly; the page verifies this on load against the golden

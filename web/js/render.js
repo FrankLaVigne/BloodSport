@@ -388,8 +388,8 @@ export function createRenderer(canvas, C) {
     for (let i = 0; i < 2; i++) { const hp = i ? s.p2.health : s.p1.health; ghost[i] = hp > ghost[i] ? hp : Math.max(hp, ghost[i] - 6); }
     bar(14, 10, 156, s.p1.health, ghost[0], false);
     bar(214, 10, 156, s.p2.health, ghost[1], true);
-    text(n1, 16, 30, 10, "#f0e6d0", { align: "left", lw: 3 });
-    text(s.mode === 1 ? `${n2} · CPU` : n2, 368, 30, 10, "#f0e6d0", { align: "right", lw: 3 });
+    text(s.mode === 2 ? `${n1} · CPU` : n1, 16, 30, 10, "#f0e6d0", { align: "left", lw: 3 });
+    text(s.mode >= 1 ? `${n2} · CPU` : n2, 368, 30, 10, "#f0e6d0", { align: "right", lw: 3 });
     for (let i = 0; i < C.WINS_NEEDED; i++) {
       medal(16 + 60 + i * 10, 30, i < s.p1.wins);
       medal(368 - 60 - i * 10, 30, i < s.p2.wins);

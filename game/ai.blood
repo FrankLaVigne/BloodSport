@@ -35,17 +35,27 @@ priv fn think_frames(level: i32) -> i32 {
     if level <= 0 { 16 } else if level == 1 { 9 } else { 4 }
 }
 
+/// Input bits for player 2 when it is the CPU (modes 1 and 2).
 pub fn ai_input(mut g: Game) -> u32 {
+    ai_input_for(mut g, 2)
+}
+
+/// Input bits for either side (`side` 1 or 2). Each side keeps its own plan and countdown; both
+/// draw from the match's single seeded generator, so a CPU-vs-CPU match replays exactly too.
+pub fn ai_input_for(mut g: Game, side: i32) -> u32 {
     if g.phase != PH_FIGHT || g.hitstop > 0 {
         return 0
     }
-    let me = g.p2
-    let foe = g.p1
+    let me = if side == 1 { g.p1 } else { g.p2 }
+    let foe = if side == 1 { g.p2 } else { g.p1 }
     let toward = if foe.x >= me.x { IN_RIGHT } else { IN_LEFT }
     let away = if foe.x >= me.x { IN_LEFT } else { IN_RIGHT }
-    if g.ai_t > 0 {
-        g.ai_t -= 1
-        return plan_bits(g.ai_plan, g.ai_t, toward, away, foe, me)
+    let t_left = if side == 1 { g.ai1_t } else { g.ai_t }
+    if t_left > 0 {
+        let t = t_left - 1
+        if side == 1 { g.ai1_t = t } else { g.ai_t = t }
+        let cur = if side == 1 { g.ai1_plan } else { g.ai_plan }
+        return plan_bits(cur, t, toward, away, foe, me)
     }
     let dist = std.i32.abs(foe.x - me.x) / FX
     let threat = foe.state == ST_ATTACK && dist < 80
@@ -64,8 +74,13 @@ pub fn ai_input(mut g: Game) -> u32 {
     }
     let base = think_frames(g.ai_level)
     let len = if plan == AI_JUMP_IN { 34 } else if plan == AI_BLOCK || plan == AI_LOW_BLOCK { base + 10 } else if plan == AI_WALK_IN || plan == AI_WALK_OUT { base + 6 } else { base + 14 }
-    g.ai_plan = plan
-    g.ai_t = len
+    if side == 1 {
+        g.ai1_plan = plan
+        g.ai1_t = len
+    } else {
+        g.ai_plan = plan
+        g.ai_t = len
+    }
     plan_bits(plan, len, toward, away, foe, me)
 }
 
